@@ -1,8 +1,39 @@
 import math
 import random
+import struct
+import wave
+import os
 import pygame
+from pygame import mixer
 
-# Constants
+# --- AUTOMATICALLY CREATE FREE SOUND FILES ---
+def create_sound_files():
+    def save_wav(filename, samples, rate=22050):
+        with wave.open(filename, 'w') as f:
+            f.setnchannels(1)
+            f.setsampwidth(2)
+            f.setframerate(rate)
+            for s in samples:
+                f.writeframes(struct.pack('<h', max(-32767, min(32767, int(s * 32767)))))
+
+    if not os.path.exists('laser.wav'):
+        laser = [math.sin(2 * math.pi * (900 - i * 0.15) * (i / 22050)) * (1 - i / 4000) for i in range(4000)]
+        save_wav('laser.wav', laser)
+
+    if not os.path.exists('explosion.wav'):
+        explosion = [random.uniform(-1, 1) * (1 - i / 8000) for i in range(8000)]
+        save_wav('explosion.wav', explosion)
+
+    if not os.path.exists('background.wav'):
+        notes = [220, 261, 329, 261, 196, 246, 293, 246]
+        bg = []
+        for n in notes:
+            bg += [0.2 * math.sin(2 * math.pi * n * (i / 22050)) for i in range(5512)]
+        save_wav('background.wav', bg)
+
+create_sound_files()
+
+# --- CONSTANTS ---
 SCREEN_WIDTH = 800
 SCREEN_HEIGHT = 500
 PLAYER_START_X = 370
@@ -14,14 +45,22 @@ ENEMY_SPEED_Y = 40
 BULLET_SPEED_Y = 10
 COLLISION_DISTANCE = 27
 
-# Initialize Pygame
+# --- INITIALIZE PYGAME & MIXER ---
 pygame.init()
+mixer.init()
 
 # Create the screen
 screen = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT))
 
-# Background
+# Background Image (Scaled to fit screen)
 background = pygame.image.load('hero.jpg')
+background = pygame.transform.scale(background, (SCREEN_WIDTH, SCREEN_HEIGHT))
+
+# Background Music & Sound Effects
+mixer.music.load('background.wav')
+mixer.music.play(-1)
+bullet_sound = mixer.Sound('laser.wav')
+explosion_sound = mixer.Sound('explosion.wav')
 
 # Caption and Icon
 pygame.display.set_caption("Space Invader")
@@ -44,7 +83,7 @@ num_of_enemies = 6
 
 for _i in range(num_of_enemies):
     enemyImg.append(pygame.image.load('c:\\Users\\Samir\\Downloads\\images (1).jpg'))
-    enemyX.append(random.randint(0, SCREEN_WIDTH - 64))  # 64 is the size of the enemy
+    enemyX.append(random.randint(0, SCREEN_WIDTH - 64))
     enemyY.append(random.randint(ENEMY_START_Y_MIN, ENEMY_START_Y_MAX))
     enemyX_change.append(ENEMY_SPEED_X)
     enemyY_change.append(ENEMY_SPEED_Y)
@@ -67,61 +106,58 @@ textY = 10
 over_font = pygame.font.Font('freesansbold.ttf', 64)
 
 def show_score(x, y):
-    # Display the current score on the screen.
     score = font.render("Score : " + str(score_value), True, (255, 255, 255))
     screen.blit(score, (x, y))
 
 def game_over_text():
-    # Display the game over text
     over_text = over_font.render("GAME OVER", True, (255, 255, 255))
     screen.blit(over_text, (200, 250))
 
 def player(x, y):
-    # Draw the player on the screen
     screen.blit(playerImg, (x, y))
 
 def enemy(x, y, i):
-    # Draw an enemy on the screen
     screen.blit(enemyImg[i], (x, y))
 
 def fire_bullet(x, y):
-    # Fire a bullet from the player's position
     global bullet_state
     bullet_state = "fire"
     screen.blit(bulletImg, (x + 16, y + 10))
 
 def isCollision(enemyX, enemyY, bulletX, bulletY):
-    # Check if there is a collision between the enemy and a bullet
     distance = math.sqrt((enemyX - bulletX) ** 2 + (enemyY - bulletY) ** 2)
     return distance < COLLISION_DISTANCE
 
-#Game loop
+# --- GAME LOOP ---
 running = True
 while running:
     screen.fill((0, 0, 0))
     screen.blit(background, (0, 0))
 
     for event in pygame.event.get():
-      if event.type == pygame.QUIT:
-          running = False
-      if event.type == pygame.KEYDOWN:
-          if event.key == pygame.K_LEFT:
-              playerX_change = -5
-          if event.key == pygame.K_RIGHT:
-              playerX_change = 5
-          if event.key == pygame.K_SPACE and bullet_state == "ready":
-              bulletX = playerX
-              fire_bullet(bulletX, bulletY)
-      if event.type == pygame.KEYUP and event.key in [pygame.K_LEFT, pygame.K_RIGHT]:
-          playerX_change = 0
+        if event.type == pygame.QUIT:
+            running = False
+
+        if event.type == pygame.KEYDOWN:
+            if event.key == pygame.K_LEFT:
+                playerX_change = -5
+            if event.key == pygame.K_RIGHT:
+                playerX_change = 5
+            if event.key == pygame.K_SPACE and bullet_state == "ready":
+                bullet_sound.play()
+                bulletX = playerX
+                fire_bullet(bulletX, bulletY)
+
+        if event.type == pygame.KEYUP and event.key in [pygame.K_LEFT, pygame.K_RIGHT]:
+            playerX_change = 0
 
     # Player Movement
     playerX += playerX_change
-    playerX = max(0, min(playerX, SCREEN_WIDTH - 64))  # 64 is the size of the player
+    playerX = max(0, min(playerX, SCREEN_WIDTH - 64))
 
     # Enemy Movement
     for i in range(num_of_enemies):
-        if enemyY[i] > 340:  # Game Over Condition
+        if enemyY[i] > 340:
             for j in range(num_of_enemies):
                 enemyY[j] = 2000
             game_over_text()
@@ -134,6 +170,7 @@ while running:
 
         # Collision Check
         if isCollision(enemyX[i], enemyY[i], bulletX, bulletY):
+            explosion_sound.play()
             bulletY = PLAYER_START_Y
             bullet_state = "ready"
             score_value += 1
